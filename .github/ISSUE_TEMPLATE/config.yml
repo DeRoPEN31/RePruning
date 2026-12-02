@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question or quick help
+    url: https://t.me/DeRoPEN_DEv
+    about: Usage questions are faster in Telegram than in an issue.
+  - name: Security vulnerability
+    url: https://t.me/DeRoPEN_DEv
+    about: Do NOT open a public issue. Report privately.
+  - name: Contribution guide
+    url: https://github.com/DeRoPEN31/RePruning/blob/main/CONTRIBUTING.md
+    about: Translations, presets, code style, and what will not be accepted.
