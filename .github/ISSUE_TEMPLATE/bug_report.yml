@@ -1,0 +1,88 @@
+name: Bug report
+description: Something in RePruning does not work as documented
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Take the **latest release** before reporting — older alphas are not maintained.
+        Set `pruning_log_level 3`, reproduce the problem, then fill this in.
+
+  - type: checkboxes
+    attributes:
+      label: Before submitting
+      options:
+        - label: I am using the latest release
+          required: true
+        - label: I searched existing issues (open and closed)
+          required: true
+        - label: This is not a security vulnerability — those are reported privately
+          required: true
+
+  - type: input
+    attributes:
+      label: RePruning version
+      placeholder: "0.0.6"
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: Server stack versions
+      description: AMX Mod X, Metamod-r, ReHLDS, ReGameDLL, ReAPI
+      placeholder: "AMXX 1.10 / Metamod-r 1.3.0.149 / ReHLDS 3.15.0.896-dev / ReGameDLL 5.30.0.814-dev / ReAPI 5.29.0.359-dev"
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: Map
+      placeholder: "de_dust2"
+    validations:
+      required: true
+
+  - type: input
+    attributes:
+      label: Active mode
+      description: Output of amx_pruning_mode
+      placeholder: "pub (auto by map prefix de_)"
+
+  - type: textarea
+    attributes:
+      label: What happened
+      description: What you did, what you expected, what happened instead
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Log excerpt
+      description: Relevant lines from addons/amxmodx/logs/RePruning.log
+      render: text
+    validations:
+      required: true
+
+  - type: textarea
+    attributes:
+      label: Configs
+      description: |
+        pruning.cfg and pruning_baning.cfg.
+        REMOVE rcon_password, database credentials and API keys — replace with ***
+      render: text
+
+  - type: textarea
+    attributes:
+      label: plugins.ini order
+      description: The RePruning lines and anything loaded before them
+      render: text
+
+  - type: dropdown
+    attributes:
+      label: Reproducible
+      options:
+        - Always
+        - Sometimes
+        - Once
+    validations:
+      required: true
