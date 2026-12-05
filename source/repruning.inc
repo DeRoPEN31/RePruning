@@ -1,4 +1,4 @@
-//Name: RePruning v0.0.6
+//Name: RePruning v0.0.7 Beta Edition
 //Author: DeRoPEN_DEv
 //Platform: ReHLDS
 //Mandatory: ReHLDS 3.15.0.896-dev + ReAPI v5.29.0.359-dev + Metamod-R 1.3.0.149 + AMXModX 1.10+ + ReGameDLL 5.30.0.814-dev
@@ -23,6 +23,10 @@ forward repruning_player_banned(id, const authid[], const minutes);
 
 // Called when a ban list entry disappears: auto-expired on connect/cleanup or removed via repruning_remove_ban.
 forward repruning_player_unbanned(const authid[]);
+
+// Called after amx_pruning_reload re-read the configs, languages, ban list and immunity list —
+// re-read anything you cached from the core plugin in this forward.
+forward repruning_config_reloaded();
 
 // 1 if the client has at least one file mismatch recorded this session, else 0.
 native repruning_is_flagged(id);
@@ -87,3 +91,42 @@ native repruning_server_data(output[], const maxlen);
 // 1 if the authid is on the immunity list (configs/pruning_immunity.cfg) — such clients are
 // never auto-banned by the file-check system, else 0. Only individual SteamIDs are meaningful.
 native repruning_is_immune(const authid[]);
+
+// Writes the ban list entry at index (0 .. repruning_get_ban_count() - 1) into steamid[] and its
+// absolute expiry time (unix time) into expires. The order of the entries is unspecified — use
+// this native for enumeration, not for priority. Returns 1 on success, 0 on an out-of-range index.
+native repruning_get_ban_entry(index, steamid[], const maxlen, &expires);
+
+// Clears the file-mismatch counter recorded for the client this session (for example after an
+// appeal was accepted). Returns 1 if a counter was cleared, 0 on an invalid or unconnected client
+// or when the counter was already empty. Also flips repruning_is_flagged back to 0.
+native repruning_clear_mismatches(id);
+
+// Number of modules RePruning manages — the same list the pruninginfo command prints.
+native repruning_get_module_count();
+
+// Module index constants for repruning_get_module_state().
+enum RePruningModule
+{
+    RePruningModule_Buy = 0,        // pruning_buy
+    RePruningModule_BuyZones,       // pruning_buyzone_remove
+    RePruningModule_Money,          // pruning_money
+    RePruningModule_PlantZones,     // pruning_plantzone
+    RePruningModule_C4Give,         // pruning_bomb_give
+    RePruningModule_C4,             // pruning_bomb_remove
+    RePruningModule_HudIcons,       // pruning_icons
+    RePruningModule_Radio,          // pruning_radio
+    RePruningModule_WinSounds,      // pruning_radio_winsounds
+    RePruningModule_Hostages,       // pruning_hostages
+    RePruningModule_Vip,            // pruning_vip
+    RePruningModule_Effects,        // pruning_effects
+    RePruningModule_Decals,         // pruning_decals
+    RePruningModule_Corpses,        // pruning_corpses
+    RePruningModule_DropWeapons,    // pruning_dropweapons
+    RePruningModule_ConsoleMsgs,    // pruning_console
+    RePruningModule_Hints           // pruning_hints
+};
+
+// Writes the module display name (the same name the pruninginfo command prints) into name[] and
+// returns its state: 1 = enabled, 0 = disabled, -1 = invalid index.
+native repruning_get_module_state(RePruningModule:module, name[], const maxlen);

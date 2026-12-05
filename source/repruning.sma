@@ -1,18 +1,10 @@
-//Name: RePruning v0.0.6
-//Author: DeRoPEN_DEv
-//Platform: ReHLDS
-//Mandatory: ReHLDS 3.15.0.896-dev + ReAPI v5.29.0.359-dev + Metamod-R 1.3.0.149 + AMXModX 1.10+ + ReGameDLL 5.30.0.814-dev
-//Description: A plugin for removing, cleaning up, or disabling various features on CS 1.6 servers
-//Reminder: Use 0 to disable the feature, and 1 to enable it
-//Sites: github.com/DeRoPEN31 and deropen.fun
-
 #include <amxmodx>
 #include <engine>
 #include <fakemeta>
 #include <reapi>
 
 #define PLUGIN  "RePruning"
-#define VERSION "v0.0.6"
+#define VERSION "v0.0.7 Beta Edition"
 #define AUTHOR  "DeRoPEN_DEv"
 
 #define LOG_ERROR   1
@@ -63,15 +55,16 @@ new Trie:g_tImmune;
 new Trie:g_tCfgSeen;
 new g_szImmunePath[128];
 new g_hFwdFlagged, g_hFwdBanned, g_hFwdUnbanned, g_iFwdRet;
+new g_hFwdReloaded;
 
 new g_iMsgMoney, g_iMsgStatusIcon, g_iMsgSendAudio;
 new g_iMsgTextMsg, g_iMsgClCorpse;
 new g_iMsgHudText, g_iMsgHudTextPro, g_iMsgHudTextArgs;
+new g_iFxOn, g_iDecalsOn;
+new g_hLogFile;
+new bool:g_bCfgReady;
+new bool:g_bBanChecked[MAX_PLAYERS+1];
 
-// Option ownership: pruning.cfg holds the module/logging/language switches, pruning_baning.cfg
-// the file-check/ban/identifier switches. The lists drive the update compatibility: an old
-// config file is read as is, and options it does not contain keep their defaults (reported in
-// the log, appended by amx_pruning_upgrade).
 static const g_szCfgMain[][24] = {
     "pruning_buy", "pruning_buyzone_remove", "pruning_money", "pruning_plantzone",
     "pruning_bomb_give", "pruning_bomb_remove", "pruning_icons", "pruning_radio",
@@ -85,6 +78,12 @@ static const g_szCfgBaning[][24] = {
     "pruning_files_bantime", "pruning_bans", "pruning_bans_ttl", "pruning_bans_cleanup",
     "pruning_bans_max", "pruning_ids"
 };
+
+new g_pModules[17];
+
+static const g_szModuleNames[][] = { "buy", "buyzones", "money", "plantzones", "C4 give", "C4", "HUD icons",
+    "radio", "win sounds", "hostages", "VIP", "blood/effects", "decals", "corpses", "dropped weapons",
+    "console msgs", "hints" };
 
 public plugin_init()
 {
@@ -121,6 +120,27 @@ public plugin_init()
     g_pIds            = register_cvar("pruning_ids",             "1");
     g_pLogLevel       = register_cvar("pruning_log_level",       "2");
     g_pLang           = register_cvar("pruning_lang",            "us");
+
+    g_pModules[0] = g_pBuy;
+    g_pModules[1] = g_pBuyZoneRemove;
+    g_pModules[2] = g_pMoney;
+    g_pModules[3] = g_pPlantZone;
+    g_pModules[4] = g_pBombGive;
+    g_pModules[5] = g_pBombRemove;
+    g_pModules[6] = g_pIcons;
+    g_pModules[7] = g_pRadio;
+    g_pModules[8] = g_pRadioWinSounds;
+    g_pModules[9] = g_pHostages;
+    g_pModules[10] = g_pVip;
+    g_pModules[11] = g_pEffects;
+    g_pModules[12] = g_pDecals;
+    g_pModules[13] = g_pCorpses;
+    g_pModules[14] = g_pDropWeapons;
+    g_pModules[15] = g_pConsole;
+    g_pModules[16] = g_pHints;
+
+    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
+    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
 
     static const szBuyCmds[][] = {
         "buy", "buyequip",
@@ -183,6 +203,8 @@ public plugin_init()
     register_concmd("amx_pruning_upgrade", "ConCmd_Upgrade", ADMIN_CFG, " - append options missing from pruning.cfg / pruning_baning.cfg with their current values");
 
     hook_cvar_change(g_pFiles, "OnFilesToggle");
+    hook_cvar_change(g_pEffects, "OnFxToggle");
+    hook_cvar_change(g_pDecals, "OnDecalsToggle");
 
     g_tMismatch = TrieCreate();
     g_tLang = TrieCreate();
@@ -193,14 +215,12 @@ public plugin_init()
     g_hFwdFlagged  = CreateMultiForward("repruning_player_flagged",  ET_IGNORE, FP_CELL, FP_STRING);
     g_hFwdBanned   = CreateMultiForward("repruning_player_banned",   ET_IGNORE, FP_CELL, FP_STRING, FP_CELL);
     g_hFwdUnbanned = CreateMultiForward("repruning_player_unbanned", ET_IGNORE, FP_STRING);
+    g_hFwdReloaded = CreateMultiForward("repruning_config_reloaded", ET_IGNORE);
 }
 
 public plugin_natives()
 {
-    // Runs at LOAD time — before the next plugin in plugins.ini is checked against its
-    // #pragma reqlib. Registered in plugin_init() it would fire only after every plugin is
-    // already loaded, and any plugin using the API would fail with
-    // 'Module/Library "repruning" required for plugin. Check modules.ini.'
+
     register_library("repruning");
 
     register_native("repruning_is_flagged", "Native_IsFlagged");
@@ -215,14 +235,15 @@ public plugin_natives()
     register_native("repruning_get_ban_count", "Native_GetBanCount");
     register_native("repruning_get_stat", "Native_GetStat");
     register_native("repruning_is_immune", "Native_IsImmune");
+    register_native("repruning_get_ban_entry", "Native_GetBanEntry");
+    register_native("repruning_clear_mismatches", "Native_ClearMismatches");
+    register_native("repruning_get_module_count", "Native_GetModuleCount");
+    register_native("repruning_get_module_state", "Native_GetModuleState");
 }
 
 public plugin_cfg()
 {
-    // Everything is applied on the NEXT frame, never inside the map-load frame. ExecConfig()
-    // flushes the engine command buffer with server_exec(); doing that while the map-change
-    // sequence is still running is the crash window — the buffer at that moment can hold the
-    // pending engine commands of the load itself. One frame later the buffer is clean.
+
     set_task(0.1, "Task_Config");
 }
 
@@ -231,6 +252,7 @@ public Task_Config()
     new szLogsDir[96], szFmt[192], szMsg[224];
     get_localinfo("amxx_logsdir", szLogsDir, charsmax(szLogsDir));
     formatex(g_szLogPath, charsmax(g_szLogPath), "%s/RePruning.log", szLogsDir);
+    g_hLogFile = fopen(g_szLogPath, "at");
     g_iStartSystime = get_systime();
 
     new szCfgDir[96], szCfgFile[128];
@@ -241,6 +263,9 @@ public Task_Config()
     CfgCheckFile("pruning.cfg", g_szCfgMain, sizeof(g_szCfgMain), 0);
     CfgCheckFile("pruning_baning.cfg", g_szCfgBaning, sizeof(g_szCfgBaning), 0);
     ValidateBaningCvars();
+    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
+    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
+    g_bCfgReady = true;
 
     if (get_pcvar_num(g_pFiles))
         FilesLoudWarning("startup");
@@ -262,13 +287,13 @@ public Task_Config()
     Lang("INIT_3", szFmt, charsmax(szFmt));
     formatex(szMsg, charsmax(szMsg), szFmt, VERSION);
     server_print("[RePruning] %s", szMsg);
-    server_print("[RePruning] API: 12 natives + 3 forwards registered — include <repruning.inc> (library repruning)");
+    server_print("[RePruning] API: 16 natives + 4 forwards registered — include <repruning.inc> (library repruning)");
 
     new szMap[48];
     get_mapname(szMap, charsmax(szMap));
-    Pruning_Log(LOG_INFO, "===== RePruning v%s | map %s | log level %d | file checks %d | languages %d | ban list %d =====",
+    Pruning_Log(LOG_INFO, "===== RePruning %s | map %s | log level %d | file checks %d | languages %d | ban list %d =====",
         VERSION, szMap, get_pcvar_num(g_pLogLevel), g_iFileChecks, g_iLangCount, TrieGetSize(g_tBanMem));
-    Pruning_Log(LOG_INFO, "api: 12 natives + 3 forwards registered (library repruning, source/repruning.inc)");
+    Pruning_Log(LOG_INFO, "api: 16 natives + 4 forwards registered (library repruning, source/repruning.inc)");
 }
 
 ExecConfig(const szDir[], szBuf[], iLen, const szName[])
@@ -281,8 +306,6 @@ ExecConfig(const szDir[], szBuf[], iLen, const szName[])
         return 1;
     }
 
-    // The config is missing — generate it from the registered defaults instead of failing.
-    // An existing (possibly older) file is always executed as is, never rewritten.
     if (CfgGenerate(szName, szBuf)) {
         server_cmd("exec %s", szBuf);
         server_exec();
@@ -323,8 +346,26 @@ ValidateBaningCvars()
 
 public OnFilesToggle(const iPcvar, const szOldValue[], const szNewValue[])
 {
-    if (str_to_num(szNewValue) != 0)
+    if (!g_bCfgReady)
+        return;
+
+    if (str_to_num(szNewValue) != 0) {
         FilesLoudWarning("cvar change");
+        ApplyFileChecks();
+        Pruning_Log(LOG_INFO, "pruning_files enabled at runtime — %d file check(s) registered immediately, no reload needed", g_iFileChecks);
+    } else {
+        Pruning_Log(LOG_INFO, "pruning_files disabled at runtime — the engine keeps the registered checks active until the next map change or amx_pruning_reload");
+    }
+}
+
+public OnFxToggle(const iPcvar, const szOldValue[], const szNewValue[])
+{
+    g_iFxOn = str_to_num(szNewValue) ? 1 : 0;
+}
+
+public OnDecalsToggle(const iPcvar, const szOldValue[], const szNewValue[])
+{
+    g_iDecalsOn = str_to_num(szNewValue) ? 1 : 0;
 }
 
 FilesLoudWarning(const szWhen[])
@@ -469,7 +510,6 @@ public OnMakeVIP_Pre(const id)
 public OnRestartRound_Post()
 {
     g_iRounds++;
-    PerformCleanup();
     OnDropCleanup();
 
     set_task(1.0, "Task_DelayedClean");
@@ -568,34 +608,19 @@ public Message_TempEntity(iMsgId, iDest, iEnt)
 {
     new iType = get_msg_arg_int(1);
 
-    if (get_pcvar_num(g_pEffects)) {
-        static const iFxTypes[] = {
-            TE_GUNSHOT,
-            TE_SPARKS,
-            TE_STREAK_SPLASH,
-            TE_BLOODSTREAM,
-            TE_BLOOD,
-            TE_ARMOR_RICOCHET,
-            TE_BLOODSPRITE
-        };
-
-        for (new i = 0; i < sizeof(iFxTypes); i++)
-            if (iType == iFxTypes[i])
+    if (g_iFxOn) {
+        switch (iType) {
+            case TE_GUNSHOT, TE_SPARKS, TE_STREAK_SPLASH, TE_BLOODSTREAM, TE_BLOOD,
+                 TE_ARMOR_RICOCHET, TE_BLOODSPRITE:
                 return PLUGIN_HANDLED;
+        }
     }
 
-    if (get_pcvar_num(g_pDecals)) {
-        static const iDecalTypes[] = {
-            TE_GUNSHOTDECAL,
-            TE_DECAL,
-            TE_DECALHIGH,
-            TE_WORLDDECAL,
-            TE_WORLDDECALHIGH
-        };
-
-        for (new i = 0; i < sizeof(iDecalTypes); i++)
-            if (iType == iDecalTypes[i])
+    if (g_iDecalsOn) {
+        switch (iType) {
+            case TE_GUNSHOTDECAL, TE_DECAL, TE_DECALHIGH, TE_WORLDDECAL, TE_WORLDDECALHIGH:
                 return PLUGIN_HANDLED;
+        }
     }
 
     return PLUGIN_CONTINUE;
@@ -752,10 +777,6 @@ public inconsistent_file(id, const filename[], reason[64])
     if (iMaxFails < 0) iMaxFails = 0;
     if (iBanTime  < 0) iBanTime = 0;
 
-    // A persistent ban (engine banned.cfg + the autonomous ban list) is only allowed for an
-    // individual SteamID. A session-only (uid_<userid>) or shared (STEAM_ID_LAN) identifier
-    // never reaches the engine or the ban file — punishing by it would hit innocent clients
-    // after a restart; such a client is punished for this session only.
     new bBanReached = (iMaxFails > 0 && iBanTime > 0 && iFails >= iMaxFails);
     new bBanStored  = (bBanReached && IsValidAuth(szAuth) && !IsImmune(szAuth));
 
@@ -874,8 +895,7 @@ LoadLanguages()
                 continue;
 
             new iPos = contain(szLine, "=");
-            // iPos is the length of the key part; a key longer than the key buffer would
-            // overflow szKey through copy() — such a line is dropped as malformed instead.
+
             if (iPos < 1 || iPos >= sizeof(szKey)) {
                 Pruning_Log(LOG_ERROR, "lang %s: malformed line ^"%s^"", szPath, szLine);
                 continue;
@@ -988,10 +1008,7 @@ LoadBanList()
 
 IsValidAuth(const szAuth[])
 {
-    // Only an individual SteamID may back a persistent ban. Session-only keys (uid_<userid>,
-    // used while the client's SteamID has not arrived yet) reset on every restart, and shared
-    // pseudo-authids (STEAM_ID_LAN, HLTV, STEAM_ID_PENDING, STEAM_ID_BOT) match many clients
-    // at once — storing or banning by them would punish innocent players.
+
     if (contain(szAuth, "STEAM_") != 0)
         return 0;
     if (szAuth[6] < '0' || szAuth[6] > '9' || szAuth[7] != ':' || strlen(szAuth) < 11)
@@ -1090,14 +1107,8 @@ BanListCheckExpired(const szAuth[])
     return 0;
 }
 
-public client_authorized(id)
+BanHitKick(id, const szAuth[])
 {
-    new szAuth[36];
-    get_user_authid(id, szAuth, charsmax(szAuth));
-
-    if (!get_pcvar_num(g_pBans))
-        return;
-
     if (!BanListCheckExpired(szAuth))
         return;
 
@@ -1112,6 +1123,23 @@ public client_authorized(id)
     formatex(szKick, charsmax(szKick), szTpl, szStamp);
     Pruning_Log(LOG_INFO, "ban list hit: %s — kicked on connect (auto-expires %s)", szAuth, szStamp);
     server_cmd("kick #%d ^"%s^"", get_user_userid(id), szKick);
+}
+
+public client_authorized(id)
+{
+    g_bBanChecked[id] = false;
+
+    if (!get_pcvar_num(g_pBans))
+        return;
+
+    new szAuth[36];
+    get_user_authid(id, szAuth, charsmax(szAuth));
+
+    if (!IsValidAuth(szAuth))
+        return;
+
+    g_bBanChecked[id] = true;
+    BanHitKick(id, szAuth);
 }
 
 public Task_BanCleanup()
@@ -1175,7 +1203,7 @@ public ConCmd_Ids(id)
     new iPlayers[32], iNum;
     get_players(iPlayers, iNum, "ch");
 
-    console_print(id, "------------- RePruning identifiers v%s -------------", VERSION);
+    console_print(id, "------------- RePruning identifiers %s -------------", VERSION);
     console_print(id, "%-4s %-22s %-20s %s", "uid", "identifier", "name", "status");
 
     for (new i = 0; i < iNum; i++) {
@@ -1295,10 +1323,15 @@ Pruning_Log(iLevel, const szFmt[], any:...)
     new szStamp[32];
     format_time(szStamp, charsmax(szStamp), "%m/%d/%y - %H:%M:%S");
 
-    new fp = fopen(g_szLogPath, "at");
-    if (fp) {
-        fprintf(fp, "[%s] [%s] %s^n", szStamp, szTag[iLevel], szMsg);
-        fclose(fp);
+    if (g_hLogFile) {
+        fprintf(g_hLogFile, "[%s] [%s] %s^n", szStamp, szTag[iLevel], szMsg);
+        fflush(g_hLogFile);
+    } else {
+        new fp = fopen(g_szLogPath, "at");
+        if (fp) {
+            fprintf(fp, "[%s] [%s] %s^n", szStamp, szTag[iLevel], szMsg);
+            fclose(fp);
+        }
     }
 
     if (iLevel == LOG_ERROR)
@@ -1325,7 +1358,7 @@ BuildServerReport(szOut[], iLen)
     get_pcvar_string(g_pLang, szCc, charsmax(szCc));
 
     szOut[0] = 0;
-    RepLine(szOut, iLen, "--------------- RePruning v%s ---------------", VERSION);
+    RepLine(szOut, iLen, "--------------- RePruning %s ---------------", VERSION);
     RepLine(szOut, iLen, "Map: %s | Uptime: %s | Rounds: %d", szMap, szUptime, g_iRounds);
     RepLine(szOut, iLen, "Modules: buy=%d buyzone=%d money=%d plantzone=%d c4give=%d c4remove=%d",
         get_pcvar_num(g_pBuy), get_pcvar_num(g_pBuyZoneRemove), get_pcvar_num(g_pMoney),
@@ -1347,7 +1380,7 @@ BuildServerReport(szOut[], iLen)
         get_pcvar_num(g_pBans), get_pcvar_num(g_pBansTTL), get_pcvar_num(g_pBansCleanup),
         get_pcvar_num(g_pBansMax), get_pcvar_num(g_pIds), g_szBanMemPath);
     RepLine(szOut, iLen, "Immunity: %d entries (configs/pruning_immunity.cfg)", TrieGetSize(g_tImmune));
-    RepLine(szOut, iLen, "API: library repruning — 12 natives + 3 forwards (source/repruning.inc)");
+    RepLine(szOut, iLen, "API: library repruning — 16 natives + 4 forwards (source/repruning.inc)");
     RepLine(szOut, iLen, "Errors total: %d | Log level: %d | Log file: %s",
         g_iErrCount, get_pcvar_num(g_pLogLevel), g_szLogPath);
     RepLine(szOut, iLen, "-------------------------------------------------------------");
@@ -1446,7 +1479,7 @@ public ClCmd_PlayerInfo(id)
     GetIdentifier(id, szAuth, charsmax(szAuth));
     TrieGetCell(g_tMismatch, szAuth, iFails);
 
-    console_print(id, "-------------- RePruning v%s --------------", VERSION);
+    console_print(id, "-------------- RePruning %s --------------", VERSION);
 
     if (iFails)
         console_print(id, "Your status: FLAGGED — %d file mismatch(es) on this server", iFails);
@@ -1469,34 +1502,11 @@ public ClCmd_PlayerInfo(id)
 
 BuildModuleLists(szOn[], iOnLen, szOff[], iOffLen)
 {
-    new iHandles[17];
-    iHandles[0] = g_pBuy;
-    iHandles[1] = g_pBuyZoneRemove;
-    iHandles[2] = g_pMoney;
-    iHandles[3] = g_pPlantZone;
-    iHandles[4] = g_pBombGive;
-    iHandles[5] = g_pBombRemove;
-    iHandles[6] = g_pIcons;
-    iHandles[7] = g_pRadio;
-    iHandles[8] = g_pRadioWinSounds;
-    iHandles[9] = g_pHostages;
-    iHandles[10] = g_pVip;
-    iHandles[11] = g_pEffects;
-    iHandles[12] = g_pDecals;
-    iHandles[13] = g_pCorpses;
-    iHandles[14] = g_pDropWeapons;
-    iHandles[15] = g_pConsole;
-    iHandles[16] = g_pHints;
-
-    static const szNames[][] = { "buy", "buyzones", "money", "plantzones", "C4 give", "C4", "HUD icons",
-        "radio", "win sounds", "hostages", "VIP", "blood/effects", "decals", "corpses", "dropped weapons",
-        "console msgs", "hints" };
-
-    for (new i = 0; i < sizeof(iHandles); i++) {
-        if (get_pcvar_num(iHandles[i]))
-            AddListName(szOff, iOffLen, szNames[i]);
+    for (new i = 0; i < sizeof(g_pModules); i++) {
+        if (get_pcvar_num(g_pModules[i]))
+            AddListName(szOff, iOffLen, g_szModuleNames[i]);
         else
-            AddListName(szOn, iOnLen, szNames[i]);
+            AddListName(szOn, iOnLen, g_szModuleNames[i]);
     }
 }
 
@@ -1511,19 +1521,38 @@ public client_putinserver(id)
 {
     g_iClientsConnected++;
     Pruning_Log(LOG_DEBUG, "client #%d connected — passed file checks", get_user_userid(id));
+
+    if (g_bBanChecked[id])
+        return;
+
+    g_bBanChecked[id] = true;
+
+    if (!get_pcvar_num(g_pBans))
+        return;
+
+    new szAuth[36];
+    get_user_authid(id, szAuth, charsmax(szAuth));
+
+    if (IsValidAuth(szAuth))
+        BanHitKick(id, szAuth);
 }
 
 public client_disconnected(id)
 {
-    // The report counter counts clients seen this map; without the decrement it would
-    // grow forever as players come and go.
     if (g_iClientsConnected > 0)
         g_iClientsConnected--;
+
+    g_bBanChecked[id] = false;
 }
 
 public plugin_end()
 {
     Pruning_Log(LOG_INFO, "RePruning unloaded (errors total: %d)", g_iErrCount);
+
+    if (g_hLogFile) {
+        fclose(g_hLogFile);
+        g_hLogFile = 0;
+    }
 
     if (g_tMismatch != Invalid_Trie)
         TrieDestroy(g_tMismatch);
@@ -1549,6 +1578,8 @@ public ConCmd_Reload(id)
     CfgCheckFile("pruning.cfg", g_szCfgMain, sizeof(g_szCfgMain), 0);
     CfgCheckFile("pruning_baning.cfg", g_szCfgBaning, sizeof(g_szCfgBaning), 0);
     ValidateBaningCvars();
+    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
+    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
 
     PerformCleanup();
     ApplyFileChecks();
@@ -1567,6 +1598,7 @@ public ConCmd_Reload(id)
 
     Pruning_Log(LOG_INFO, "config reloaded by admin %s (#%d)", szName,
         (id > 0 && is_user_connected(id)) ? get_user_userid(id) : 0);
+    ExecuteForward(g_hFwdReloaded, g_iFwdRet);
     return PLUGIN_HANDLED;
 }
 
@@ -1618,6 +1650,61 @@ public Native_IsImmune(iPlugin, iParams)
     new szAuth[36];
     get_string(1, szAuth, charsmax(szAuth));
     return IsImmune(szAuth);
+}
+
+public Native_GetBanEntry(iPlugin, iParams)
+{
+    new iIndex = get_param(1);
+
+    if (g_tBanMem == Invalid_Trie || iIndex < 0 || iIndex >= TrieGetSize(g_tBanMem))
+        return 0;
+
+    new Snapshot:iSnap = TrieSnapshotCreate(g_tBanMem);
+    new szKey[36], iExpires, bOk = 0;
+
+    if (iIndex < TrieSnapshotLength(iSnap)) {
+        TrieSnapshotGetKey(iSnap, iIndex, szKey, charsmax(szKey));
+        TrieGetCell(g_tBanMem, szKey, iExpires);
+        set_string(2, szKey, get_param(3));
+        set_param_byref(4, iExpires);
+        bOk = 1;
+    }
+
+    TrieSnapshotDestroy(iSnap);
+    return bOk;
+}
+
+public Native_ClearMismatches(iPlugin, iParams)
+{
+    new id = get_param(1);
+    if (id < 1 || id > get_maxplayers() || !is_user_connected(id))
+        return 0;
+
+    new szAuth[36];
+    GetIdentifier(id, szAuth, charsmax(szAuth));
+
+    if (!TrieKeyExists(g_tMismatch, szAuth))
+        return 0;
+
+    TrieDeleteKey(g_tMismatch, szAuth);
+    Pruning_Log(LOG_INFO, "mismatch counter cleared by external plugin (native repruning_clear_mismatches): %s", szAuth);
+    return 1;
+}
+
+public Native_GetModuleCount(iPlugin, iParams)
+{
+    return sizeof(g_pModules);
+}
+
+public Native_GetModuleState(iPlugin, iParams)
+{
+    new iIndex = get_param(1);
+
+    if (iIndex < 0 || iIndex >= sizeof(g_pModules))
+        return -1;
+
+    set_string(2, g_szModuleNames[iIndex], get_param(3));
+    return get_pcvar_num(g_pModules[iIndex]) ? 1 : 0;
 }
 
 AdminTag(id, szName[], iLen)
@@ -1788,9 +1875,6 @@ public ConCmd_Upgrade(id)
     return PLUGIN_HANDLED;
 }
 
-// Update compatibility: reads the config, marks every pruning_* option it contains in g_tCfgSeen
-// and reports (or, with iWrite, appends to the file) the options missing from it. The values of
-// the options the admin set are never touched.
 CfgCheckFile(const szName[], const szList[][], iCount, iWrite)
 {
     new szCfgDir[96], szPath[160];

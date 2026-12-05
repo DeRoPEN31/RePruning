@@ -1,6 +1,6 @@
 # File checks, ban list and Steam Cloud
 
-> Applies to RePruning **v0.0.6**.
+> Applies to RePruning **v0.0.7**.
 
 ## File checks
 

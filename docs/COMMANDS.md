@@ -1,6 +1,6 @@
 # Commands
 
-> Applies to RePruning **v0.0.6**.
+> Applies to RePruning **v0.0.7**.
 
 | Command | Access | Description |
 | :------ | :----- | :---------- |

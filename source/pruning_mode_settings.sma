@@ -1,23 +1,13 @@
-//Name: RePruning Mode Settings v0.0.6
-//Author: DeRoPEN_DEv
-//Platform: ReHLDS
-//Mandatory: ReHLDS 3.15.0.896-dev + ReAPI v5.29.0.359-dev + Metamod-R 1.3.0.149 + AMXModX 1.10+ + ReGameDLL 5.30.0.814-dev
-//Description: Mode presets for RePruning: apply ZM / DeathRun / CSDM / DM / Public / Lasers module sets with one cvar
-//Reminder: List this plugin AFTER repruning.amxx in plugins.ini; presets are configs/pruning_mode_<name>.cfg
-//Sites: github.com/DeRoPEN31 and deropen.fun
-
 #include <amxmodx>
 
 #define PLUGIN  "RePruning Mode Settings"
-#define VERSION "v0.0.6"
+#define VERSION "v0.0.7 Beta Edition"
 #define AUTHOR  "DeRoPEN_DEv"
 
 new g_pMode;
 new g_pAuto;
 new g_iModes;
 
-// Built-in map prefix -> preset table, the longest matching prefix wins. The server owner can
-// add own rules in configs/pruning_mode_settings.cfg with lines: map <prefix> <preset>.
 static const g_szMapPrefix[][] = { "ze_", "zm_", "dr_", "deathrun_", "dm_", "csdm_", "de_", "cs_", "fy_", "as_" };
 static const g_szMapPreset[][] = { "zm",  "zm",  "deathrun", "deathrun", "dm",  "csdm",  "pub", "pub", "pub", "pub" };
 
@@ -25,9 +15,6 @@ new g_szCustPrefix[32][32];
 new g_szCustPreset[32][32];
 new g_iCustRules;
 
-// The state of the actually applied mode: what really ran on this map and where it came
-// from. The pruning_mode cvar alone does not show it — with auto mode the applied preset
-// is picked by the map prefix and may differ from the configured cvar value.
 new g_szAppliedMode[32];
 new bool:g_bAppliedAuto;
 new g_szAutoPrefix[32];
@@ -49,8 +36,7 @@ public plugin_init()
 
 public plugin_cfg()
 {
-    // Applied on the next frame like the core plugin: the preset exec flushes the engine
-    // command buffer with server_exec(), which must not happen inside the map-load frame.
+
     set_task(0.1, "Task_ModeCfg");
 }
 
@@ -61,9 +47,6 @@ public Task_ModeCfg()
     ApplyMode();
 }
 
-// The settings file is parsed, not engine-executed: only pruning_mode, pruning_mode_auto and
-// map <prefix> <preset> commands are accepted. This keeps a "map" line from being mistaken for
-// the engine level-change command and lets the same file carry the map prefix rules.
 LoadModeSettings()
 {
     g_iCustRules = 0;
@@ -74,8 +57,7 @@ LoadModeSettings()
 
     new fp = fopen(szPath, "rt");
     if (!fp) {
-        // The settings file is the single source of truth: manual cvar edits from the
-        // previous map must not leak, so the registered defaults are restored.
+
         set_pcvar_string(g_pMode, "");
         set_pcvar_num(g_pAuto, 1);
         server_print("[RePruning Mode] configs/pruning_mode_settings.cfg not found — pruning_mode and pruning_mode_auto are reset to their defaults");
@@ -121,8 +103,6 @@ LoadModeSettings()
 
     fclose(fp);
 
-    // An option the settings file does not define is restored to its default on every load,
-    // so a value set by hand mid-map does not silently survive into the next maps.
     if (!bModeLine)
         set_pcvar_string(g_pMode, "");
     if (!bAutoLine)
@@ -183,15 +163,13 @@ MapToLower(const szIn[], szOut[], iLen)
     szOut[i] = EOS;
 }
 
-// Picks the preset for the current map by prefix. Returns 1 and fills szPick/szPrefix when a
-// prefix matched, 0 otherwise (the static pruning_mode is used then).
 AutoModeSelect(szPick[], iPickLen, szPrefix[], iPrefixLen)
 {
     new szMap[48], szLow[48];
     get_mapname(szMap, charsmax(szMap));
     MapToLower(szMap, szLow, charsmax(szLow));
 
-    new iBestLen, iSource; // 0 = built-in table, 1 = rule from pruning_mode_settings.cfg
+    new iBestLen, iSource;
 
     for (new i = 0; i < sizeof(g_szMapPrefix); i++) {
         new iLen = strlen(g_szMapPrefix[i]);
@@ -207,7 +185,6 @@ AutoModeSelect(szPick[], iPickLen, szPrefix[], iPrefixLen)
     for (new i = 0; i < g_iCustRules; i++) {
         new iLen = strlen(g_szCustPrefix[i]);
 
-        // >= so a config rule overrides a built-in of the same length
         if (iLen > 0 && iLen >= iBestLen && contain(szLow, g_szCustPrefix[i]) == 0) {
             iBestLen = iLen;
             iSource = 1;
@@ -292,7 +269,7 @@ public ConCmd_Mode(id)
     new szMode[32];
     get_pcvar_string(g_pMode, szMode, charsmax(szMode));
 
-    console_print(id, "----------- RePruning Mode Settings v%s -----------", VERSION);
+    console_print(id, "----------- RePruning Mode Settings %s -----------", VERSION);
     console_print(id, "Configured mode: %s", szMode[0] ? szMode : "(empty)");
     console_print(id, "Active mode: %s", g_szAppliedMode[0] ? g_szAppliedMode : "(nothing applied)");
     if (g_bAppliedAuto)

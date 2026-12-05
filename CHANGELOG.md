@@ -23,6 +23,45 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing yet.
 
+## [0.0.7 Beta Version] — 2026-12-05
+
+### Added
+
+- Public API extended to 16 natives + 4 forwards (`repruning.inc` updated):
+  `repruning_get_ban_entry(index, steamid[], maxlen, &expires)` — enumerates the autonomous ban
+  list (SteamID and absolute expiry by index); `repruning_clear_mismatches(id)` — clears the
+  client's file-mismatch counter of this session (for example after an accepted appeal);
+  `repruning_get_module_count()` and `repruning_get_module_state(module, name[], maxlen)` — the
+  state and display name of any of the 17 modules, addressed by the new `RePruningModule_*`
+  constants; the `repruning_config_reloaded()` forward fires after `amx_pruning_reload` so
+  dependent plugins can re-read the state.
+
+### Fixed
+
+- Enabling `pruning_files 1` at runtime now registers the file checks immediately — before, the
+  cvar changed but the checks silently stayed inactive until `amx_pruning_reload` or a map change.
+- A client whose banned SteamID arrives later than `client_authorized` (STEAM_ID_PENDING — common
+  on no-Steam servers) no longer slips past the ban list: the check is repeated on
+  `client_putinserver`, guarded by a per-client flag (no double kick, no double counting).
+- The version is no longer printed as `vv0.0.6` in the reports — a hardcoded `v` before `%s`
+  collided with the `v` inside the version string.
+
+### Changed
+
+- Performance: the `SVC_TEMPENTITY` handler (the hottest hook — every shot and impact) no longer
+  reads two cvars per message; the effects/decals states are cached and updated through
+  `hook_cvar_change`, and the linear array scans are replaced with `switch`.
+- Performance: the log file is kept open instead of an open/close per log line, flushed after
+  every write.
+- Performance: a round restart no longer runs the entity cleanup twice (`RestartRound` triggers
+  `CleanUpMap` internally) — one pass remains, plus the delayed pass after 1 second.
+- All comments are stripped from the `.sma` sources (the config files keep theirs); the binaries
+  are built from the clean files.
+
+### Removed
+
+- Nothing.
+
 ## [0.0.6] — 2026-11-27
 
 ### Fixed
@@ -248,10 +287,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing yet.
 
-[Unreleased]: https://github.com/DeRoPEN31/RePruning/compare/0.0.6...HEAD
-[0.0.6]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.6
-[0.0.5]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.5
-[0.0.4]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.4
-[0.0.3]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.3
+[Unreleased]: https://github.com/DeRoPEN31/RePruning/compare/0.0.7...HEAD
+[0.0.7-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.7
+[0.0.6-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.6
+[0.0.5-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.5
+[0.0.4-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.4
+[0.0.3-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.3
 [0.0.2-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.2
 [0.0.1-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.1
