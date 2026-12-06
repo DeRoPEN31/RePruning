@@ -65,7 +65,7 @@ hooks and does not initialise on a stock engine.
    source/                                           # plugin source — not needed on the server
    ```
 
-2. Unpack the archive — it contains the `RePruning_v0.0.7_Beta_Edition/` folder — and copy its contents into
+2. Unpack the archive — it contains the `RePruning_0.0.7/` folder — and copy its contents into
    the game server folder, so that the plugins end up in `addons/amxmodx/plugins/`, the configs
    in `addons/amxmodx/configs/` and the languages in `addons/amxmodx/data/repruning/`.
 3. Add the plugins to `addons/amxmodx/configs/plugins.ini` — the order matters:
