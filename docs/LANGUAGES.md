@@ -1,9 +1,9 @@
 # Languages
 
-> Applies to RePruning **v0.0.7**.
+> Applies to RePruning **v0.0.8 Beta**.
 
-Every message the plugin sends — the MOTD fix guide, the kick reasons, the startup info — is
-loaded from language files. The language is selected with the `pruning_lang` cvar:
+The plugin messages — the reload reply and the startup info — are loaded from language files.
+The language is selected with the `pruning_lang` cvar:
 
 ```
 pruning_lang "us"
@@ -20,13 +20,18 @@ language:
 | `dk` | Danish | `se` | Swedish |
 | `fr` | French | | |
 
-Every file uses the same format — one `KEY = text` pair per line:
+Since 0.0.8 every file carries only four keys — the ban / file-check / Steam Cloud keys
+(`BAN_REJECT`, `KICK_*`, `FILE_MISMATCH`, `FIX_OPEN`, `MOTD_*`) were removed together with
+those systems:
 
 ```
-MOTD_HEAD = File failed the check: %s
-KICK_BAN = file mismatch, banned %d min: %s
+INIT_1 = The plugin has been successfully initialized...
+INIT_2 = The plugin has been successfully started
+INIT_3 = The current version at the moment %s
+RELOADED = Config reloaded: pruning.cfg and the languages.
 ```
 
-If a key is missing in the selected language, the plugin falls back to the English (`us`) file,
-and if it is missing there as well, the key name itself is printed. To add your own language,
-create a folder with the language code, copy the English file into it and translate the values.
+Every file uses the same format — one `KEY = text` pair per line. If a key is missing in the
+selected language, the plugin falls back to the English (`us`) file, and if it is missing
+there as well, the key name itself is printed. To add your own language, create a folder with
+the language code, copy the English file into it and translate the values.

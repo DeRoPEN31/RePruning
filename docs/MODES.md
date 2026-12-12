@@ -1,6 +1,6 @@
 # Game modes
 
-> Applies to RePruning **v0.0.7**.
+> Applies to RePruning **v0.0.8 Beta**.
 
 The mode plugin (`pruning_mode_settings.amxx`) applies a preset with a single cvar. Set it in
 `addons/amxmodx/configs/pruning_mode_settings.cfg`:
@@ -46,6 +46,6 @@ map de_ pub           // de_dust2 -> the pub preset
 ```
 
 `pruning_mode_settings.cfg` is parsed by the plugin and accepts only `pruning_mode`,
-`pruning_mode_auto` and `map` commands — other cvars belong to `pruning.cfg` /
-`pruning_baning.cfg`. The mode is chosen on plugin startup and on `amx_pruning_mode_reload`;
+`pruning_mode_auto` and `map` commands — other cvars belong to `pruning.cfg` (and the
+ReGameDLL cvars to `server.cfg` / `game.cfg`). The mode is chosen on plugin startup and on `amx_pruning_mode_reload`;
 `amx_pruning_mode` shows the auto state and the number of loaded map rules.

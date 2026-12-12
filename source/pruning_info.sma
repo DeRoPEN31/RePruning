@@ -3,9 +3,9 @@
 
 public plugin_init()
 {
-    register_plugin("RePruning Info", "0.0.7 Beta Edition", "DeRoPEN_DEv");
+    register_plugin("RePruning Info", "v0.0.8 Beta Edition", "DeRoPEN_DEv");
 
-    register_concmd("pruning_info", "ConCmd_Info", ADMIN_CFG, " - full RePruning state: modules, file checks, ban list, validation");
+    register_concmd("pruning_info", "ConCmd_Info", ADMIN_CFG, " - full RePruning state: modules, ReGameDLL handovers, validation");
     register_concmd("amx_pruning_status", "ConCmd_Info", ADMIN_CFG, " - alias of pruning_info");
 }
 

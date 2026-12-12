@@ -1,7 +1,7 @@
 #include <amxmodx>
 
 #define PLUGIN  "RePruning Mode Settings"
-#define VERSION "v0.0.7 Beta Edition"
+#define VERSION "v0.0.8 Beta Edition"
 #define AUTHOR  "DeRoPEN_DEv"
 
 new g_pMode;
