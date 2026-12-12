@@ -1,6 +1,6 @@
-# RePruning v0.0.7 Beta
+# RePruning v0.0.8 Beta
 
-![Version](https://img.shields.io/badge/version-0.0.7-blue)
+![Version](https://img.shields.io/badge/version-0.0.8-blue)
 ![Game](https://img.shields.io/badge/game-Counter--Strike%201.6-orange)
 ![Platform](https://img.shields.io/badge/platform-ReAPI%20%7C%20ReHLDS%20%7C%20ReGameDLL-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -14,20 +14,22 @@ modified.
 
 ## Features
 
-- **Buying & money** — block buying, remove buy zones, hide money
-- **Bomb & plant zones** — remove bomb spots and C4 entities
+- **Buying & zones** — block buying, remove buy zones
+- **Bomb & plant zones** — remove bomb spots and C4 entities (C4 give is ReGameDLL's `mp_give_player_c4`)
 - **HUD icons** — hide bomb, buy zone, defuse kit, flashlight and night vision icons
 - **Radio & sounds** — block the radio menu and voice lines, optionally keep round-win sounds
 - **Hostages & VIP** — remove hostages, disable VIP logic
 - **Effects & decals** — hide blood, impact smoke, sparks, debris and wall decals
 - **Corpses** — hide dead bodies
-- **Dropped weapons** — clean up dropped guns and defuse kits
 - **Console & hints** — silence noisy console messages and HUD hint popups
-- **File checks** — verify client files by MD5 against a server-side list, with kicks and temporary bans
-- **Autonomous ban list** — bans expire on their own, entries are cleaned up automatically
 - **Game modes** — apply a ready preset for ZM, DeathRun, CSDM, DM, Pub or Lasers with one cvar
-- **Localization** — nine languages for every message the plugin sends
-- **Public API** — natives and forwards so other plugins can read the state and manage bans
+- **Localization** — nine languages for the plugin messages
+- **Public API** — 5 natives + 1 forward so other plugins can read the server state and the module switches
+- **No-crash policy** — a missing module, game message or config prints a WARNING instead of taking the server down
+- **No ReGameDLL duplicates** — money, C4 give and dropped-weapons cleanup are left to the GameDLL cvars (`mp_maxmoney`, `mp_give_player_c4`, `mp_item_staytime`)
+
+The file checks (MD5), the ban system and the identifier system were removed in 0.0.8 — see
+[CHANGELOG](CHANGELOG.md).
 
 ## Requirements
 
@@ -57,15 +59,13 @@ hooks and does not initialise on a stock engine.
    addons/amxmodx/plugins/pruning_mode_settings.amxx # mode presets (optional)
    addons/amxmodx/plugins/pruning_info.amxx          # status report command (optional)
    addons/amxmodx/configs/pruning.cfg                # main configuration
-   addons/amxmodx/configs/pruning_baning.cfg         # file checks and ban system
-   addons/amxmodx/configs/pruning_files.cfg          # list of client files for the MD5 check
    addons/amxmodx/configs/pruning_mode_settings.cfg  # active mode selector
    addons/amxmodx/configs/pruning_mode_*.cfg         # mode presets
    addons/amxmodx/data/repruning/<lang>/             # language files, one folder per language
    source/                                           # plugin source — not needed on the server
    ```
 
-2. Unpack the archive — it contains the `RePruning_0.0.7/` folder — and copy its contents into
+2. Unpack the archive — it contains the `RePruning_v0.0.8/` folder — and copy its contents into
    the game server folder, so that the plugins end up in `addons/amxmodx/plugins/`, the configs
    in `addons/amxmodx/configs/` and the languages in `addons/amxmodx/data/repruning/`.
 3. Add the plugins to `addons/amxmodx/configs/plugins.ini` — the order matters:
@@ -80,7 +80,6 @@ hooks and does not initialise on a stock engine.
 
    ```cfg
    exec addons/amxmodx/configs/pruning.cfg
-   exec addons/amxmodx/configs/pruning_baning.cfg
    ```
 
 5. Restart the server.
@@ -94,7 +93,6 @@ Everything else lives in the topic files:
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | All cvars, the config files, logging and important notes. |
 | [docs/COMMANDS.md](docs/COMMANDS.md) | Every command with its access flag. |
 | [docs/MODES.md](docs/MODES.md) | Game-mode presets and custom presets. |
-| [docs/FILE_CHECKS.md](docs/FILE_CHECKS.md) | MD5 file checks, the ban list and the Steam Cloud fix guide. |
 | [docs/LANGUAGES.md](docs/LANGUAGES.md) | Language files and how to add a language. |
 | [docs/API.md](docs/API.md) | Natives and forwards for other plugins. |
 | [docs/STRUCTURE.md](docs/STRUCTURE.md) | Repository layout and the plugin files. |
@@ -130,3 +128,4 @@ Sharing the plugin with other server owners is just as welcome as a star.
 ## License
 
 Released under the [MIT License](LICENSE). Copyright © 2026 DeRoPEN_DEv.
+
