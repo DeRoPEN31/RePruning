@@ -23,7 +23,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing yet.
 
-## [0.0.7 Beta Version] — 2026-12-05
+## [0.0.8-beta] — 2026-12-12
+
+### Removed
+
+- **The ban system is gone entirely** — cvars `pruning_bans`, `pruning_bans_ttl`,
+  `pruning_bans_cleanup`, `pruning_bans_max`, `pruning_files_bantime`, `pruning_ids`; the data
+  file `repruning_bans.txt`; the configs `pruning_baning.cfg` and `pruning_immunity.cfg`; the
+  commands `amx_pruning_bans_export`, `amx_pruning_bans_import`, `pruningid`, `pruning_ids`;
+  the natives `repruning_is_banned`, `repruning_add_ban`, `repruning_remove_ban`,
+  `repruning_get_ban_expiry`, `repruning_get_ban_count`, `repruning_get_ban_entry`,
+  `repruning_is_immune`, `repruning_get_identifier`; the forwards `repruning_player_banned` /
+  `repruning_player_unbanned`.
+- **The MD5 file check is gone entirely** — cvars `pruning_files`, `pruning_files_kick`,
+  `pruning_files_fix`, `pruning_files_maxfails`; the config `pruning_files.cfg`; the engine
+  consistency registration (`force_unmodified`) and the `inconsistent_file` handler with its
+  MOTD fix guide; the natives `repruning_is_flagged`, `repruning_get_mismatches`,
+  `repruning_clear_mismatches`; the forward `repruning_player_flagged`.
+- **The Steam Cloud fix guide is gone** — the MOTD instructions and the lang keys `MOTD_*`,
+  `FILE_MISMATCH`, `FIX_OPEN` (they only existed as the MD5 mismatch reaction).
+- **ReGameDLL duplicates handed over to the GameDLL** (cvar names verified against the
+  official ReGameDLL_CS README): C4 give → `mp_give_player_c4`, dropped weapons →
+  `mp_item_staytime`, money → `mp_maxmoney`. The cvars `pruning_bomb_give`,
+  `pruning_dropweapons` and `pruning_money` no longer exist; 14 modules remain — the ones
+  ReGameDLL has no cvar for.
+
+### Added
+
+- **WARNING instead of a crash.** Everything the plugin expects but cannot guarantee is
+  checked: the reapi module, the game messages (`StatusIcon`, `SendAudio`, `TextMsg`,
+  `ClCorpse`, `HudText*`), the config files and the language folder. A missing piece prints
+  `[RePruning] WARNING: ...` to the console, writes a `[WARN]` line to the log (mirrored into
+  `log_amx`) and the plugin keeps running without that one feature. Warnings are counted:
+  `Warnings total` in the report, `RePruningStat_Warnings` in the API — and they are not
+  muted by `pruning_log_level 0`.
+
+### Changed
+
+- **The public API shrank to 5 natives + 1 forward:** `repruning_server_info`,
+  `repruning_server_data` (protocol raised to `api=2`), `repruning_get_stat` (new
+  `RePruningStat`: Warnings / Errors / Clients / Rounds), `repruning_get_module_count`,
+  `repruning_get_module_state` (new `RePruningModule` enum with 14 entries — the indexes
+  shifted); the only forward left is `repruning_config_reloaded`.
+- **AMXX 1.10 style:** every cvar is registered through `create_cvar` with a description and
+  value bounds (0..1 for the modules, 0..3 for the log level) — manual range validation is
+  gone.
+- **Performance:** the death/drop hooks are removed together with the dropped-weapons module,
+  message handlers are not registered for missing messages; the core binary is ~39% smaller
+  (19.9 KB vs 32.6 KB in 0.0.7).
+- `pruning.cfg` is rewritten (14 modules + a ReGameDLL cvar cheat-sheet block), the mode
+  presets lost the removed cvar lines, the language files were cleaned (14 of 18 keys
+  removed), and the stale `docs/FILE_CHECKS.md` is deleted.
+
+## [0.0.7-beta] — 2026-12-02
 
 ### Added
 
@@ -62,7 +114,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing.
 
-## [0.0.6] — 2026-11-27
+## [0.0.6-alpha] — 2026-11-27
 
 ### Fixed
 
@@ -85,7 +137,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing — no new features, cvars or options; pure stabilization, a drop-in replacement
   for 0.0.5.
 
-## [0.0.5] — 2026-11-27
+## [0.0.5-alpha] — 2026-11-27
 
 ### Added
 
@@ -105,7 +157,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing.
 
-## [0.0.4] — 2026-11-22
+## [0.0.4-alpha] — 2026-11-22
 
 ### Added
 
@@ -200,7 +252,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing.
 
-## [0.0.3] — 2026-11-19
+## [0.0.3-alpha] — 2026-11-19
 ### Added
 
 - Localization — every message of the plugin is now loaded from language files in
@@ -287,7 +339,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing yet.
 
-[Unreleased]: https://github.com/DeRoPEN31/RePruning/compare/0.0.7...HEAD
+[Unreleased]: https://github.com/DeRoPEN31/RePruning/compare/0.0.8...HEAD
+[0.0.8-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.8
 [0.0.7-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.7
 [0.0.6-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.6
 [0.0.5-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.5
