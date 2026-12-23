@@ -1,6 +1,6 @@
-# RePruning v0.0.8 Beta
+# RePruning v0.0.9 Beta
 
-![Version](https://img.shields.io/badge/version-0.0.8-blue)
+![Version](https://img.shields.io/badge/version-0.0.9-blue)
 ![Game](https://img.shields.io/badge/game-Counter--Strike%201.6-orange)
 ![Platform](https://img.shields.io/badge/platform-ReAPI%20%7C%20ReHLDS%20%7C%20ReGameDLL-informational)
 ![License](https://img.shields.io/badge/license-MIT-green)
@@ -22,14 +22,16 @@ modified.
 - **Effects & decals** — hide blood, impact smoke, sparks, debris and wall decals
 - **Corpses** — hide dead bodies
 - **Console & hints** — silence noisy console messages and HUD hint popups
-- **Game modes** — apply a ready preset for ZM, DeathRun, CSDM, DM, Pub or Lasers with one cvar
+- **Game modes** — apply a ready preset for ZM, DeathRun, CSDM, DM, Pub or Lasers with one cvar (manual only — the map auto-selection was removed in 0.0.9)
+- **Stuck-round guard** — if the round timer hits 0.00 and the round never ends, the guard ends it the normal way a few seconds later (`pruning_round_guard`)
 - **Localization** — nine languages for the plugin messages
-- **Public API** — 5 natives + 1 forward so other plugins can read the server state and the module switches
+- **Public API** — 6 natives + 2 forwards so other plugins can read the server state, switch modules at runtime and get notified about switches
 - **No-crash policy** — a missing module, game message or config prints a WARNING instead of taking the server down
+- **Lean on the CPU** — cached module states, message hooks registered on demand and event-driven cleanup keep the hot paths cheap; pruned effects, decals and icons also lighten the clients' render
 - **No ReGameDLL duplicates** — money, C4 give and dropped-weapons cleanup are left to the GameDLL cvars (`mp_maxmoney`, `mp_give_player_c4`, `mp_item_staytime`)
 
-The file checks (MD5), the ban system and the identifier system were removed in 0.0.8 — see
-[CHANGELOG](CHANGELOG.md).
+The file checks (MD5), the ban system and the identifier system were removed in 0.0.8, and the
+map auto-selection was removed in 0.0.9 — see [CHANGELOG](CHANGELOG.md).
 
 ## Requirements
 
@@ -65,7 +67,7 @@ hooks and does not initialise on a stock engine.
    source/                                           # plugin source — not needed on the server
    ```
 
-2. Unpack the archive — it contains the `RePruning_v0.0.8/` folder — and copy its contents into
+2. Unpack the archive — it contains the `RePruning_v0.0.9/` folder — and copy its contents into
    the game server folder, so that the plugins end up in `addons/amxmodx/plugins/`, the configs
    in `addons/amxmodx/configs/` and the languages in `addons/amxmodx/data/repruning/`.
 3. Add the plugins to `addons/amxmodx/configs/plugins.ini` — the order matters:
@@ -122,6 +124,12 @@ reports, false positives and ideas are all welcome, and every one of them is rea
 
 - [dev.deropen.fun](https://dev.deropen.fun) — my website with all plugins and projects
 - [github.com/DeRoPEN31](https://github.com/DeRoPEN31) — all of my repositories
+
+Sharing the plugin with other server owners is just as welcome as a star.
+
+## License
+
+Released under the [MIT License](LICENSE). Copyright © 2026 DeRoPEN_DEv.
 
 Sharing the plugin with other server owners is just as welcome as a star.
 
