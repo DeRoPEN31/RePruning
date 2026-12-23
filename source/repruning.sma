@@ -4,7 +4,7 @@
 #include <reapi>
 
 #define PLUGIN  "RePruning"
-#define VERSION "v0.0.8 Beta Edition"
+#define VERSION "v0.0.9 Beta Edition"
 #define AUTHOR  "DeRoPEN_DEv"
 
 #define LOG_ERROR   1
@@ -22,37 +22,62 @@
 #define CLASS_WEAPON_C4     "weapon_c4"
 #define CLASS_GRENADE       "grenade"
 
+#define MSGH_ICON       0
+#define MSGH_AUDIO      1
+#define MSGH_CONSOLE    2
+#define MSGH_CORPSE     3
+#define MSGH_TE         4
+#define MSGH_COUNT      5
+
+#define TASK_CLEAN      3101
+#define TASK_GUARD      3102
+#define TASK_FLUSH      3103
+
+#define GUARD_GRACE_SEC 8.0
+#define LOG_FLUSH_SEC   60.0
+#define LOG_RETRY_SEC   30
+
 new g_pBuy, g_pBuyZoneRemove, g_pPlantZone, g_pBombRemove;
 new g_pIcons, g_pRadio, g_pRadioWinSounds;
 new g_pHostages, g_pVip;
 new g_pEffects, g_pDecals;
 new g_pCorpses, g_pConsole, g_pHints;
 new g_pLogLevel;
+new g_pRoundGuard;
 
 new g_szLogPath[128];
 new g_iErrCount, g_iWarnCount;
 new g_iClientsConnected;
 new g_iRounds;
+new g_iGuardFired;
 new g_iStartSystime;
+new g_iUnflushed;
+new g_iLastLogRetry;
 
 new Trie:g_tLang;
 new g_iLangCount, g_iLangKeys;
 new g_pLang;
 new Trie:g_tCfgSeen;
 new g_hFwdReloaded, g_iFwdRet;
+new g_hFwdModuleChanged;
 
 new g_iMsgStatusIcon, g_iMsgSendAudio;
 new g_iMsgTextMsg, g_iMsgClCorpse;
 new g_iMsgHudText, g_iMsgHudTextPro, g_iMsgHudTextArgs;
-new g_iFxOn, g_iDecalsOn;
+new g_hMsg[MSGH_COUNT];
+new g_hHud[3];
+new bool:g_bMsgOn[MSGH_COUNT];
 new g_hLogFile;
 new bool:g_bReapi;
+
+new g_iMod[14];
 
 static const g_szCfgMain[][24] = {
     "pruning_buy", "pruning_buyzone_remove", "pruning_plantzone", "pruning_bomb_remove",
     "pruning_icons", "pruning_radio", "pruning_radio_winsounds", "pruning_hostages",
     "pruning_vip", "pruning_effects", "pruning_decals", "pruning_corpses",
-    "pruning_console", "pruning_hints", "pruning_log_level", "pruning_lang"
+    "pruning_console", "pruning_hints", "pruning_log_level", "pruning_lang",
+    "pruning_round_guard"
 };
 
 new g_pModules[14];
@@ -60,6 +85,27 @@ new g_pModules[14];
 static const g_szModuleNames[][] = { "buy", "buyzones", "plantzones", "C4", "HUD icons",
     "radio", "win sounds", "hostages", "VIP", "blood/effects", "decals", "corpses",
     "console msgs", "hints" };
+
+static const g_szMsgCb[MSGH_COUNT][] = { "Message_StatusIcon", "Message_SendAudio",
+    "Message_TextMsg", "Message_ClCorpse", "Message_TempEntity" };
+
+enum
+{
+    RePruningModule_Buy = 0,
+    RePruningModule_BuyZones,
+    RePruningModule_PlantZones,
+    RePruningModule_C4,
+    RePruningModule_HudIcons,
+    RePruningModule_Radio,
+    RePruningModule_WinSounds,
+    RePruningModule_Hostages,
+    RePruningModule_Vip,
+    RePruningModule_Effects,
+    RePruningModule_Decals,
+    RePruningModule_Corpses,
+    RePruningModule_ConsoleMsgs,
+    RePruningModule_Hints
+};
 
 public plugin_init()
 {
@@ -100,6 +146,9 @@ public plugin_init()
         true, 0.0, true, 3.0);
     g_pLang           = create_cvar("pruning_lang",            "us", FCVAR_NONE,
         "Console language of plugin messages: folder code from data/repruning (us, ru, ua, kz, de, dk, fr, pl, se)");
+    g_pRoundGuard     = create_cvar("pruning_round_guard",     "1", FCVAR_NONE,
+        "Stuck-round guard: end the round ~8s after the round timer passed 0.00 if the game never ended it (requires ReAPI). 0 = disable",
+        true, 0.0, true, 1.0);
 
     g_pModules[0] = g_pBuy;
     g_pModules[1] = g_pBuyZoneRemove;
@@ -116,8 +165,9 @@ public plugin_init()
     g_pModules[12] = g_pConsole;
     g_pModules[13] = g_pHints;
 
-    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
-    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
+    SyncModules();
+    for (new i = 0; i < sizeof(g_pModules); i++)
+        hook_cvar_change(g_pModules[i], "OnModuleCvar");
 
     static const szBuyCmds[][] = {
         "buy", "buyequip",
@@ -149,7 +199,7 @@ public plugin_init()
         RegisterHookChain(RG_CSGameRules_RestartRound,    "OnRestartRound_Post",  true);
         RegisterHookChain(RG_CSGameRules_CleanUpMap,      "OnCleanUpMap_Post",    true);
     } else {
-        Pruning_Warn("reapi module is not loaded — hook-based features are disabled (buy hooks, VIP, radio hook, round-restart cleanup); message-based modules still work and the entity cleanup runs at map start only");
+        Pruning_Warn("reapi module is not loaded — hook-based features are disabled (buy hooks, VIP, radio hook, round-restart cleanup, round guard); message-based modules still work and the entity cleanup runs at map start only");
     }
 
     g_iMsgStatusIcon   = get_user_msgid("StatusIcon");
@@ -160,34 +210,28 @@ public plugin_init()
     g_iMsgHudTextPro   = get_user_msgid("HudTextPro");
     g_iMsgHudTextArgs  = get_user_msgid("HudTextArgs");
 
-    if (g_iMsgStatusIcon) register_message(g_iMsgStatusIcon, "Message_StatusIcon");
-    else                  Pruning_Warn("game message 'StatusIcon' not found — module 'HUD icons' stays inactive");
-    if (g_iMsgSendAudio)  register_message(g_iMsgSendAudio,  "Message_SendAudio");
-    else                  Pruning_Warn("game message 'SendAudio' not found — module 'radio' blocks commands only");
-    if (g_iMsgTextMsg)    register_message(g_iMsgTextMsg,    "Message_TextMsg");
-    else                  Pruning_Warn("game message 'TextMsg' not found — module 'console msgs' stays inactive");
-    if (g_iMsgClCorpse)   register_message(g_iMsgClCorpse,   "Message_ClCorpse");
-    else                  Pruning_Warn("game message 'ClCorpse' not found — module 'corpses' stays inactive");
+    if (!g_iMsgStatusIcon) Pruning_Warn("game message 'StatusIcon' not found — module 'HUD icons' stays inactive");
+    if (!g_iMsgSendAudio)  Pruning_Warn("game message 'SendAudio' not found — module 'radio' blocks commands only");
+    if (!g_iMsgTextMsg)    Pruning_Warn("game message 'TextMsg' not found — module 'console msgs' stays inactive");
+    if (!g_iMsgClCorpse)   Pruning_Warn("game message 'ClCorpse' not found — module 'corpses' stays inactive");
 
-    register_message(SVC_TEMPENTITY, "Message_TempEntity");
-
-    if (g_iMsgHudText)     register_message(g_iMsgHudText,     "Message_HudText");
-    if (g_iMsgHudTextPro)  register_message(g_iMsgHudTextPro,  "Message_HudText");
-    if (g_iMsgHudTextArgs) register_message(g_iMsgHudTextArgs, "Message_HudText");
     if (!g_iMsgHudText && !g_iMsgHudTextPro && !g_iMsgHudTextArgs)
         Pruning_Warn("game messages 'HudText'/'HudTextPro'/'HudTextArgs' not found — module 'hints' stays inactive");
+
+    UpdateMsgHooks();
 
     register_concmd("amx_pruning_reload", "ConCmd_Reload", ADMIN_CFG, " - reload pruning.cfg and languages");
     register_concmd("amx_pruning_upgrade", "ConCmd_Upgrade", ADMIN_CFG, " - append options missing from pruning.cfg with their current values");
     register_clcmd("pruninginfo", "ClCmd_PlayerInfo", 0, " - what is removed on this server");
 
-    hook_cvar_change(g_pEffects, "OnFxToggle");
-    hook_cvar_change(g_pDecals, "OnDecalsToggle");
-
     g_tLang = TrieCreate();
     g_tCfgSeen = TrieCreate();
 
     g_hFwdReloaded = CreateMultiForward("repruning_config_reloaded", ET_IGNORE);
+    g_hFwdModuleChanged = CreateMultiForward("repruning_module_changed", ET_IGNORE, FP_CELL, FP_CELL);
+
+    set_task(2.0, "Task_RoundGuard", TASK_GUARD, _, _, "b");
+    set_task(LOG_FLUSH_SEC, "Task_LogFlush", TASK_FLUSH, _, _, "b");
 }
 
 public plugin_natives()
@@ -199,6 +243,7 @@ public plugin_natives()
     register_native("repruning_get_stat", "Native_GetStat");
     register_native("repruning_get_module_count", "Native_GetModuleCount");
     register_native("repruning_get_module_state", "Native_GetModuleState");
+    register_native("repruning_set_module", "Native_SetModule");
 }
 
 public plugin_cfg()
@@ -211,7 +256,14 @@ public Task_Config()
     new szLogsDir[96], szFmt[192], szMsg[224];
     get_localinfo("amxx_logsdir", szLogsDir, charsmax(szLogsDir));
     formatex(g_szLogPath, charsmax(g_szLogPath), "%s/RePruning.log", szLogsDir);
+
+    if (g_hLogFile) {
+        fflush(g_hLogFile);
+        fclose(g_hLogFile);
+        g_hLogFile = 0;
+    }
     g_hLogFile = fopen(g_szLogPath, "at");
+    g_iLastLogRetry = 0;
     g_iStartSystime = get_systime();
 
     new szCfgDir[96], szCfgFile[128];
@@ -219,8 +271,6 @@ public Task_Config()
 
     ExecConfig(szCfgDir, szCfgFile, charsmax(szCfgFile), "pruning.cfg");
     CfgCheckFile("pruning.cfg", g_szCfgMain, sizeof(g_szCfgMain), 0);
-    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
-    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
 
     PerformCleanup();
     LoadLanguages();
@@ -232,13 +282,15 @@ public Task_Config()
     Lang("INIT_3", szFmt, charsmax(szFmt));
     formatex(szMsg, charsmax(szMsg), szFmt, VERSION);
     server_print("[RePruning] %s", szMsg);
-    server_print("[RePruning] API: 5 natives + 1 forward registered — include <repruning.inc> (library repruning)");
+    server_print("[RePruning] API: 6 natives + 2 forwards registered — include <repruning.inc> (library repruning)");
 
     new szMap[48];
     get_mapname(szMap, charsmax(szMap));
     Pruning_Log(LOG_INFO, "===== RePruning %s | map %s | log level %d | languages %d | warnings %d =====",
         VERSION, szMap, get_pcvar_num(g_pLogLevel), g_iLangCount, g_iWarnCount);
-    Pruning_Log(LOG_INFO, "api: 5 natives + 1 forward registered (library repruning, source/repruning.inc)");
+    Pruning_Log(LOG_INFO, "api: 6 natives + 2 forwards registered (library repruning, source/repruning.inc)");
+    Pruning_Log(LOG_INFO, "round guard: %s | ReAPI hooks: %s",
+        get_pcvar_num(g_pRoundGuard) ? "armed" : "off", g_bReapi ? "active" : "inactive");
     Pruning_Log(LOG_INFO, "ReGameDLL handovers: C4 give -> mp_give_player_c4 | dropped weapons -> mp_item_staytime | money -> mp_maxmoney");
 }
 
@@ -263,31 +315,84 @@ ExecConfig(const szDir[], szBuf[], iLen, const szName[])
     return 0;
 }
 
-public OnFxToggle(const iPcvar, const szOldValue[], const szNewValue[])
+SyncModules()
 {
-    g_iFxOn = str_to_num(szNewValue) ? 1 : 0;
+    for (new i = 0; i < sizeof(g_pModules); i++)
+        g_iMod[i] = get_pcvar_num(g_pModules[i]) ? 1 : 0;
 }
 
-public OnDecalsToggle(const iPcvar, const szOldValue[], const szNewValue[])
+public OnModuleCvar(const iPcvar, const szOldValue[], const szNewValue[])
 {
-    g_iDecalsOn = str_to_num(szNewValue) ? 1 : 0;
+    for (new i = 0; i < sizeof(g_pModules); i++) {
+        if (g_pModules[i] != iPcvar)
+            continue;
+
+        g_iMod[i] = str_to_num(szNewValue) ? 1 : 0;
+        UpdateMsgHooks();
+        ExecuteForward(g_hFwdModuleChanged, g_iFwdRet, i, g_iMod[i]);
+        break;
+    }
+}
+
+SetMsgHook(iSlot, iMsgId, bool:bOn)
+{
+    if (!iMsgId)
+        return;
+
+    if (bOn && !g_bMsgOn[iSlot]) {
+        g_hMsg[iSlot] = register_message(iMsgId, g_szMsgCb[iSlot]);
+        g_bMsgOn[iSlot] = true;
+    } else if (!bOn && g_bMsgOn[iSlot]) {
+        unregister_message(iMsgId, g_hMsg[iSlot]);
+        g_bMsgOn[iSlot] = false;
+    }
+}
+
+SetHudHooks(bool:bOn)
+{
+    new iIds[3];
+    iIds[0] = g_iMsgHudText;
+    iIds[1] = g_iMsgHudTextPro;
+    iIds[2] = g_iMsgHudTextArgs;
+
+    for (new i = 0; i < 3; i++) {
+        if (!iIds[i])
+            continue;
+
+        if (bOn && !g_hHud[i]) {
+            g_hHud[i] = register_message(iIds[i], "Message_HudText");
+        } else if (!bOn && g_hHud[i]) {
+            unregister_message(iIds[i], g_hHud[i]);
+            g_hHud[i] = 0;
+        }
+    }
+}
+
+UpdateMsgHooks()
+{
+    SetMsgHook(MSGH_ICON,    g_iMsgStatusIcon, bool:g_iMod[RePruningModule_HudIcons]);
+    SetMsgHook(MSGH_AUDIO,   g_iMsgSendAudio,  bool:g_iMod[RePruningModule_Radio]);
+    SetMsgHook(MSGH_CONSOLE, g_iMsgTextMsg,    bool:g_iMod[RePruningModule_ConsoleMsgs]);
+    SetMsgHook(MSGH_CORPSE,  g_iMsgClCorpse,   bool:g_iMod[RePruningModule_Corpses]);
+    SetMsgHook(MSGH_TE,      SVC_TEMPENTITY,   bool:(g_iMod[RePruningModule_Effects] || g_iMod[RePruningModule_Decals]));
+    SetHudHooks(bool:g_iMod[RePruningModule_Hints]);
 }
 
 public ClCmd_Buy(id)
 {
-    return get_pcvar_num(g_pBuy) ? PLUGIN_HANDLED : PLUGIN_CONTINUE;
+    return g_iMod[RePruningModule_Buy] ? PLUGIN_HANDLED : PLUGIN_CONTINUE;
 }
 
 public OnBuyItem_Pre(const id, iSlot)
 {
-    if (get_pcvar_num(g_pBuy))
+    if (g_iMod[RePruningModule_Buy])
         return HC_SUPERCEDE;
     return HC_CONTINUE;
 }
 
 public OnBuyWeapon_Pre(const id, WeaponIdType:weaponID)
 {
-    if (get_pcvar_num(g_pBuy)) {
+    if (g_iMod[RePruningModule_Buy]) {
         SetHookChainReturn(ATYPE_CLASSPTR, 0);
         return HC_SUPERCEDE;
     }
@@ -296,7 +401,7 @@ public OnBuyWeapon_Pre(const id, WeaponIdType:weaponID)
 
 public OnBuyGunAmmo_Pre(const id, const weaponEnt, const bool:blinkMoney)
 {
-    if (get_pcvar_num(g_pBuy)) {
+    if (g_iMod[RePruningModule_Buy]) {
         SetHookChainReturn(ATYPE_BOOL, false);
         return HC_SUPERCEDE;
     }
@@ -305,14 +410,14 @@ public OnBuyGunAmmo_Pre(const id, const weaponEnt, const bool:blinkMoney)
 
 public OnRadio_Pre(const id, const szMsgId[], const szVerbose[], pitch, const bool:showIcon)
 {
-    if (get_pcvar_num(g_pRadio))
+    if (g_iMod[RePruningModule_Radio])
         return HC_SUPERCEDE;
     return HC_CONTINUE;
 }
 
 public ClCmd_Radio(id)
 {
-    return get_pcvar_num(g_pRadio) ? PLUGIN_HANDLED : PLUGIN_CONTINUE;
+    return g_iMod[RePruningModule_Radio] ? PLUGIN_HANDLED : PLUGIN_CONTINUE;
 }
 
 public Message_SendAudio(iMsgId, iDest, iEnt)
@@ -324,9 +429,9 @@ public Message_SendAudio(iMsgId, iDest, iEnt)
         return PLUGIN_CONTINUE;
 
     if (IsRoundWinSound(szSample))
-        return get_pcvar_num(g_pRadioWinSounds) ? PLUGIN_CONTINUE : PLUGIN_HANDLED;
+        return g_iMod[RePruningModule_WinSounds] ? PLUGIN_CONTINUE : PLUGIN_HANDLED;
 
-    if (get_pcvar_num(g_pRadio))
+    if (g_iMod[RePruningModule_Radio])
         return PLUGIN_HANDLED;
 
     return PLUGIN_CONTINUE;
@@ -343,14 +448,14 @@ IsRoundWinSound(const szSample[])
 
 public Message_StatusIcon(iMsgId, iDest, iEnt)
 {
-    if (get_pcvar_num(g_pIcons))
+    if (g_iMod[RePruningModule_HudIcons])
         return PLUGIN_HANDLED;
     return PLUGIN_CONTINUE;
 }
 
 public OnMakeVIP_Pre(const id)
 {
-    if (get_pcvar_num(g_pVip))
+    if (g_iMod[RePruningModule_Vip])
         return HC_SUPERCEDE;
     return HC_CONTINUE;
 }
@@ -359,7 +464,8 @@ public OnRestartRound_Post()
 {
     g_iRounds++;
 
-    set_task(1.0, "Task_DelayedClean");
+    remove_task(TASK_CLEAN);
+    set_task(1.0, "Task_DelayedClean", TASK_CLEAN);
 }
 
 public OnCleanUpMap_Post()
@@ -454,7 +560,7 @@ public Message_TempEntity(iMsgId, iDest, iEnt)
 {
     new iType = get_msg_arg_int(1);
 
-    if (g_iFxOn) {
+    if (g_iMod[RePruningModule_Effects]) {
         switch (iType) {
             case TE_GUNSHOT, TE_SPARKS, TE_STREAK_SPLASH, TE_BLOODSTREAM, TE_BLOOD,
                  TE_ARMOR_RICOCHET, TE_BLOODSPRITE:
@@ -462,7 +568,7 @@ public Message_TempEntity(iMsgId, iDest, iEnt)
         }
     }
 
-    if (g_iDecalsOn) {
+    if (g_iMod[RePruningModule_Decals]) {
         switch (iType) {
             case TE_GUNSHOTDECAL, TE_DECAL, TE_DECALHIGH, TE_WORLDDECAL, TE_WORLDDECALHIGH:
                 return PLUGIN_HANDLED;
@@ -474,23 +580,49 @@ public Message_TempEntity(iMsgId, iDest, iEnt)
 
 public Message_ClCorpse(iMsgId, iDest, iEnt)
 {
-    if (get_pcvar_num(g_pCorpses))
+    if (g_iMod[RePruningModule_Corpses])
         return PLUGIN_HANDLED;
     return PLUGIN_CONTINUE;
 }
 
 public Message_TextMsg(iMsgId, iDest, iEnt)
 {
-    if (get_pcvar_num(g_pConsole) && get_msg_arg_int(1) == print_console)
+    if (g_iMod[RePruningModule_ConsoleMsgs] && get_msg_arg_int(1) == print_console)
         return PLUGIN_HANDLED;
     return PLUGIN_CONTINUE;
 }
 
 public Message_HudText(iMsgId, iDest, iEnt)
 {
-    if (get_pcvar_num(g_pHints))
+    if (g_iMod[RePruningModule_Hints])
         return PLUGIN_HANDLED;
     return PLUGIN_CONTINUE;
+}
+
+public Task_RoundGuard()
+{
+    if (!get_pcvar_num(g_pRoundGuard) || !g_bReapi)
+        return;
+
+    if (get_member_game(m_bRoundTerminating) || get_member_game(m_bFreezePeriod))
+        return;
+
+    if (rg_is_bomb_planted())
+        return;
+
+    new iRoundTime = get_member_game(m_iRoundTime);
+    if (iRoundTime <= 0)
+        return;
+
+    new Float:fElapsed = get_gametime() - Float:get_member_game(m_fRoundStartTime);
+    if (fElapsed <= float(iRoundTime) + GUARD_GRACE_SEC)
+        return;
+
+    g_iGuardFired++;
+
+    new iOver = floatround(fElapsed - float(iRoundTime));
+    Pruning_Log(LOG_INFO, "round guard: round timer expired %ds ago but the round never ended — forcing the standard time-expiry end (CT win)", iOver);
+    rg_round_end(0.5, WINSTATUS_CTS, ROUND_TARGET_SAVED);
 }
 
 LoadLanguages()
@@ -600,9 +732,17 @@ Pruning_Log(iLevel, const szFmt[], any:...)
     new szStamp[32];
     format_time(szStamp, charsmax(szStamp), "%m/%d/%y - %H:%M:%S");
 
+    if (!g_hLogFile && get_systime() - g_iLastLogRetry >= LOG_RETRY_SEC) {
+        g_iLastLogRetry = get_systime();
+        g_hLogFile = fopen(g_szLogPath, "at");
+    }
+
     if (g_hLogFile) {
         fprintf(g_hLogFile, "[%s] [%s] %s^n", szStamp, szTag[iLevel], szMsg);
-        fflush(g_hLogFile);
+        g_iUnflushed++;
+
+        if (iLevel <= LOG_ERROR)
+            fflush(g_hLogFile);
     } else {
         new fp = fopen(g_szLogPath, "at");
         if (fp) {
@@ -613,6 +753,14 @@ Pruning_Log(iLevel, const szFmt[], any:...)
 
     if (iLevel == LOG_ERROR)
         log_amx("ERROR: %s", szMsg);
+}
+
+public Task_LogFlush()
+{
+    if (g_hLogFile && g_iUnflushed) {
+        fflush(g_hLogFile);
+        g_iUnflushed = 0;
+    }
 }
 
 Pruning_Warn(const szFmt[], any:...)
@@ -663,17 +811,17 @@ BuildServerReport(szOut[], iLen)
     RepLine(szOut, iLen, "--------------- RePruning %s ---------------", VERSION);
     RepLine(szOut, iLen, "Map: %s | Uptime: %s | Rounds: %d", szMap, szUptime, g_iRounds);
     RepLine(szOut, iLen, "Modules: buy=%d buyzone=%d plantzone=%d c4remove=%d icons=%d radio=%d",
-        get_pcvar_num(g_pBuy), get_pcvar_num(g_pBuyZoneRemove), get_pcvar_num(g_pPlantZone),
-        get_pcvar_num(g_pBombRemove), get_pcvar_num(g_pIcons), get_pcvar_num(g_pRadio));
+        g_iMod[0], g_iMod[1], g_iMod[2], g_iMod[3], g_iMod[4], g_iMod[5]);
     RepLine(szOut, iLen, "         winsnd=%d hostages=%d vip=%d fx=%d decals=%d corpses=%d",
-        get_pcvar_num(g_pRadioWinSounds), get_pcvar_num(g_pHostages), get_pcvar_num(g_pVip),
-        get_pcvar_num(g_pEffects), get_pcvar_num(g_pDecals), get_pcvar_num(g_pCorpses));
+        g_iMod[6], g_iMod[7], g_iMod[8], g_iMod[9], g_iMod[10], g_iMod[11]);
     RepLine(szOut, iLen, "         console=%d hints=%d | clients=%d",
-        get_pcvar_num(g_pConsole), get_pcvar_num(g_pHints), g_iClientsConnected);
-    RepLine(szOut, iLen, "Lang: %s | languages=%d | keys=%d | cleanup: event-driven (no scan task)",
-        szCc, g_iLangCount, g_iLangKeys);
+        g_iMod[12], g_iMod[13], g_iClientsConnected);
+    RepLine(szOut, iLen, "Guard: %s | guard fired: %d | ReAPI: %s | Lang: %s (languages=%d keys=%d)",
+        get_pcvar_num(g_pRoundGuard) ? "armed" : "off", g_iGuardFired,
+        g_bReapi ? "active" : "inactive", szCc, g_iLangCount, g_iLangKeys);
+    RepLine(szOut, iLen, "Perf: event-driven cleanup, cached module states, hooks on demand (off = unregistered)");
     RepLine(szOut, iLen, "ReGameDLL handovers: C4 give -> mp_give_player_c4 | dropped weapons -> mp_item_staytime | money -> mp_maxmoney");
-    RepLine(szOut, iLen, "API: library repruning — 5 natives + 1 forward (source/repruning.inc)");
+    RepLine(szOut, iLen, "API: library repruning — 6 natives + 2 forwards (source/repruning.inc)");
     RepLine(szOut, iLen, "Warnings total: %d | Errors total: %d | Log level: %d | Log file: %s",
         g_iWarnCount, g_iErrCount, get_pcvar_num(g_pLogLevel), g_szLogPath);
     RepLine(szOut, iLen, "-------------------------------------------------------------");
@@ -684,7 +832,8 @@ enum RePruningStat
     RePruningStat_Warnings = 0,
     RePruningStat_Errors,
     RePruningStat_Clients,
-    RePruningStat_Rounds
+    RePruningStat_Rounds,
+    RePruningStat_GuardFired
 };
 
 public Native_ServerInfo(iPlugin, iParams)
@@ -709,8 +858,8 @@ public Native_ServerData(iPlugin, iParams)
         VERSION, szMap, get_pcvar_num(g_pLogLevel), szLang, g_iLangCount, g_iLangKeys,
         g_iClientsConnected, g_iRounds);
     iLen += formatex(szBuf[iLen], charsmax(szBuf) - iLen,
-        "^nwarnings=%d^nerrors=%d",
-        g_iWarnCount, g_iErrCount);
+        "^nwarnings=%d^nerrors=%d^nguard_fired=%d^nreapi=%d",
+        g_iWarnCount, g_iErrCount, g_iGuardFired, g_bReapi ? 1 : 0);
 
     if (iLen >= iMax)
         return 0;
@@ -723,13 +872,41 @@ public Native_GetStat(iPlugin, iParams)
 {
     switch (RePruningStat:get_param(1))
     {
-        case RePruningStat_Warnings: return g_iWarnCount;
-        case RePruningStat_Errors:   return g_iErrCount;
-        case RePruningStat_Clients:  return g_iClientsConnected;
-        case RePruningStat_Rounds:   return g_iRounds;
+        case RePruningStat_Warnings:   return g_iWarnCount;
+        case RePruningStat_Errors:     return g_iErrCount;
+        case RePruningStat_Clients:    return g_iClientsConnected;
+        case RePruningStat_Rounds:     return g_iRounds;
+        case RePruningStat_GuardFired: return g_iGuardFired;
     }
 
     return 0;
+}
+
+public Native_GetModuleCount(iPlugin, iParams)
+{
+    return sizeof(g_pModules);
+}
+
+public Native_GetModuleState(iPlugin, iParams)
+{
+    new iIndex = get_param(1);
+
+    if (iIndex < 0 || iIndex >= sizeof(g_pModules))
+        return -1;
+
+    set_string(2, g_szModuleNames[iIndex], get_param(3));
+    return g_iMod[iIndex];
+}
+
+public Native_SetModule(iPlugin, iParams)
+{
+    new iIndex = get_param(1);
+
+    if (iIndex < 0 || iIndex >= sizeof(g_pModules))
+        return -1;
+
+    set_pcvar_num(g_pModules[iIndex], get_param(2) ? 1 : 0);
+    return g_iMod[iIndex];
 }
 
 public ClCmd_PlayerInfo(id)
@@ -751,7 +928,7 @@ public ClCmd_PlayerInfo(id)
 BuildModuleLists(szOn[], iOnLen, szOff[], iOffLen)
 {
     for (new i = 0; i < sizeof(g_pModules); i++) {
-        if (get_pcvar_num(g_pModules[i]))
+        if (g_iMod[i])
             AddListName(szOff, iOffLen, g_szModuleNames[i]);
         else
             AddListName(szOn, iOnLen, g_szModuleNames[i]);
@@ -781,7 +958,12 @@ public plugin_end()
 {
     Pruning_Log(LOG_INFO, "RePruning unloaded (errors total: %d, warnings total: %d)", g_iErrCount, g_iWarnCount);
 
+    remove_task(TASK_CLEAN);
+    remove_task(TASK_GUARD);
+    remove_task(TASK_FLUSH);
+
     if (g_hLogFile) {
+        fflush(g_hLogFile);
         fclose(g_hLogFile);
         g_hLogFile = 0;
     }
@@ -800,8 +982,6 @@ public ConCmd_Reload(id)
 
     ExecConfig(szCfgDir, szCfgFile, charsmax(szCfgFile), "pruning.cfg");
     CfgCheckFile("pruning.cfg", g_szCfgMain, sizeof(g_szCfgMain), 0);
-    g_iFxOn = get_pcvar_num(g_pEffects) ? 1 : 0;
-    g_iDecalsOn = get_pcvar_num(g_pDecals) ? 1 : 0;
 
     PerformCleanup();
     LoadLanguages();
@@ -818,22 +998,6 @@ public ConCmd_Reload(id)
         (id > 0 && is_user_connected(id)) ? get_user_userid(id) : 0);
     ExecuteForward(g_hFwdReloaded, g_iFwdRet);
     return PLUGIN_HANDLED;
-}
-
-public Native_GetModuleCount(iPlugin, iParams)
-{
-    return sizeof(g_pModules);
-}
-
-public Native_GetModuleState(iPlugin, iParams)
-{
-    new iIndex = get_param(1);
-
-    if (iIndex < 0 || iIndex >= sizeof(g_pModules))
-        return -1;
-
-    set_string(2, g_szModuleNames[iIndex], get_param(3));
-    return get_pcvar_num(g_pModules[iIndex]) ? 1 : 0;
 }
 
 AdminTag(id, szName[], iLen)
