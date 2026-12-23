@@ -23,6 +23,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Nothing yet.
 
+## [0.0.9] — 2026-12-22
+
+### Fixed
+
+- **Stuck (infinite) round.** With plant zones and C4 removed the round can only end by time,
+  and under some plugin combinations the timer reached 0.00 with the round never ending. The
+  new stuck-round guard (`pruning_round_guard`, on by default, ReAPI only) checks every 2 s:
+  when the gameplay timer is 8 s past its end, the bomb is not planted and the round is not
+  already terminating, the round ends the standard way (CT win, Target Saved). Guard firings
+  are counted: `Guard: ... | guard fired: N` in the report, `guard_fired` in
+  `repruning_server_data`, `RePruningStat_GuardFired` in the API.
+- **Memory leaks.** The delayed round-cleanup task is deduplicated before scheduling (rapid
+  `sv_restart` loops no longer pile up duplicate 1-second tasks); the log file handle is closed
+  before every reopen at map load, and the open+close-per-line fallback churn is replaced with
+  a throttled retry (once per 30 s) when the handle is lost; all periodic tasks are removed on
+  plugin unload; the mode plugin guards its config task the same way.
+
+### Added
+
+- **Compatibility support for other plugins.** The new native `repruning_set_module(module,
+  state)` lets a companion plugin switch any module at runtime (a shop plugin disables
+  `pruning_buy` while its own buy menu is open, an admin-log plugin disables
+  `pruning_console`, and so on), and the new forward `repruning_module_changed(module, state)`
+  tells other plugins whenever a module is switched by any means — config, console cvar or the
+  native. When a module is disabled its message handlers are unregistered entirely: RePruning
+  no longer intercepts those messages at all, so other plugins' handlers run untouched.
+
+### Changed
+
+- **Performance / CPU.** The 14 module states are cached and refreshed by cvar hooks instead of
+  a `get_pcvar_num` call on every intercepted message and hook (hottest paths: `SVC_TEMPENTITY`
+  on every bullet, `StatusIcon`, `TextMsg`); message handlers are registered on demand — a
+  disabled module costs zero; log lines are buffered and flushed every 60 s (warnings and
+  errors still flush immediately). A dedicated server has no GPU — the client-side render load
+  drops because pruned effects, decals and icons never reach the clients.
+
+### Removed
+
+- **Map support.** The mode plugin no longer auto-selects presets by map prefix: the built-in
+  prefix table (`ze_`/`zm_` → zm, `dr_`/`deathrun_` → deathrun, ...), the `map <prefix>
+  <preset>` rules and the `pruning_mode_auto` cvar are gone. A preset is applied only when the
+  admin sets `pruning_mode` manually in `pruning_mode_settings.cfg`, identically on every map.
+  Old `pruning_mode_auto` / `map` lines in the settings file are ignored with a log message.
+  The presets themselves (zm, deathrun, csdm, dm, pub, lasers, custom) are unchanged.
+
 ## [0.0.8-beta] — 2026-12-12
 
 ### Removed
@@ -340,6 +385,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Nothing yet.
 
 [Unreleased]: https://github.com/DeRoPEN31/RePruning/compare/0.0.8...HEAD
+[0.0.9-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.9
 [0.0.8-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.8
 [0.0.7-beta]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.7
 [0.0.6-alpha]: https://github.com/DeRoPEN31/RePruning/releases/tag/0.0.6
